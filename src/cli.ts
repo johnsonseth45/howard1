@@ -13,6 +13,12 @@ import {
   WhatsAppProvider,
 } from './providers';
 import { Platform, ProviderStatus, UnifiedMessage, Conversation } from './types';
+import {
+  scanAndPlan,
+  executePlan,
+  getDefaultDownloadsDir,
+  formatSize,
+} from './organizer';
 
 dayjs.extend(relativeTime);
 
@@ -365,6 +371,130 @@ export function buildCli(): Command {
       console.log(chalk.dim('\nDisconnecting...'));
       await inbox.disconnectAll();
       console.log(chalk.dim('Goodbye!\n'));
+    });
+
+  // --- organize ---
+  program
+    .command('organize')
+    .description('Organize files in a folder into subfolders by type')
+    .option('-d, --dir <path>', 'Folder to organize (defaults to ~/Downloads)')
+    .option('--no-duplicates', 'Skip duplicate detection and deletion')
+    .option('-y, --yes', 'Skip confirmation prompt and organize immediately')
+    .action(async (opts) => {
+      const targetDir = opts.dir || getDefaultDownloadsDir();
+      const deleteDuplicates = opts.duplicates !== false;
+
+      console.log(chalk.bold(`\nFile Organizer — Scanning ${targetDir}\n`));
+
+      const summary = scanAndPlan({
+        targetDir,
+        execute: false,
+        deleteDuplicates,
+      });
+
+      // Report errors
+      if (summary.errors.length > 0) {
+        for (const err of summary.errors) {
+          console.log(chalk.red(`  Error: ${err.file} — ${err.error}`));
+        }
+        if (summary.moves.length === 0 && summary.duplicates.length === 0) {
+          console.log(chalk.dim('\nNothing to do.\n'));
+          return;
+        }
+        console.log('');
+      }
+
+      // Show skipped files
+      if (summary.skippedIncomplete.length > 0) {
+        console.log(chalk.yellow(`  Skipping ${summary.skippedIncomplete.length} incomplete download(s):`));
+        for (const f of summary.skippedIncomplete) {
+          console.log(chalk.dim(`    • ${f}`));
+        }
+        console.log('');
+      }
+
+      if (summary.skippedSystem.length > 0) {
+        console.log(chalk.dim(`  Ignoring ${summary.skippedSystem.length} system/hidden file(s)`));
+        console.log('');
+      }
+
+      // Show duplicates
+      if (summary.duplicates.length > 0) {
+        console.log(chalk.red.bold(`  Duplicates to delete (${summary.duplicates.length} group(s)):\n`));
+        for (const group of summary.duplicates) {
+          console.log(`    Keep: ${chalk.green(group.kept)}`);
+          for (const dupe of group.duplicates) {
+            console.log(`    ${chalk.red('Delete')}: ${dupe}`);
+          }
+          console.log(chalk.dim(`    Size: ${formatSize(group.size)} | Hash: ${group.hash}`));
+          console.log('');
+        }
+      }
+
+      // Nothing to move
+      if (summary.moves.length === 0 && summary.duplicates.length === 0) {
+        console.log(chalk.dim('  No files to organize.\n'));
+        return;
+      }
+
+      // Group moves by category for display
+      const byCategory = new Map<string, typeof summary.moves>();
+      for (const plan of summary.moves) {
+        const group = byCategory.get(plan.category) || [];
+        group.push(plan);
+        byCategory.set(plan.category, group);
+      }
+
+      console.log(chalk.bold('  Plan:\n'));
+      let totalSize = 0;
+      for (const [category, files] of byCategory) {
+        const catSize = files.reduce((sum, f) => sum + f.size, 0);
+        totalSize += catSize;
+        console.log(`  ${chalk.cyan(category + '/')} — ${files.length} file(s), ${formatSize(catSize)}`);
+        for (const f of files) {
+          const name = f.source.split('/').pop() || f.source.split('\\').pop() || f.source;
+          console.log(chalk.dim(`    • ${name} (${formatSize(f.size)})`));
+        }
+        console.log('');
+      }
+
+      console.log(chalk.bold(`  Total: ${summary.moves.length} file(s), ${formatSize(totalSize)}`));
+      if (summary.duplicates.length > 0) {
+        const dupeCount = summary.duplicates.reduce((n, g) => n + g.duplicates.length, 0);
+        console.log(chalk.bold(`  Duplicates to remove: ${dupeCount} file(s)`));
+      }
+      console.log('');
+
+      // Confirmation prompt (unless --yes)
+      if (!opts.yes) {
+        const { confirmed } = await inquirer.prompt([{
+          type: 'confirm',
+          name: 'confirmed',
+          message: 'Proceed with organizing?',
+          default: false,
+        }]);
+
+        if (!confirmed) {
+          console.log(chalk.dim('\nCancelled. No files were moved.\n'));
+          return;
+        }
+      }
+
+      // Execute
+      console.log(chalk.bold('\nOrganizing...\n'));
+      const result = executePlan(summary, targetDir, deleteDuplicates);
+
+      console.log(chalk.green(`  ✓ Moved ${result.moved} file(s)`));
+      if (result.deleted > 0) {
+        console.log(chalk.green(`  ✓ Deleted ${result.deleted} duplicate(s)`));
+      }
+      if (result.errors.length > 0) {
+        console.log(chalk.red(`  ✗ ${result.errors.length} error(s):`));
+        for (const err of result.errors) {
+          console.log(chalk.red(`    ${err.file}: ${err.error}`));
+        }
+      }
+      console.log(chalk.dim('\nDone!\n'));
     });
 
   return program;

@@ -8,6 +8,7 @@
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts",
+    "organize": "ts-node src/index.ts organize",
     "test": "jest --config jest.config.js",
     "lint": "eslint 'src/**/*.ts'"
   },
