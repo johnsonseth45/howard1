@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 export { UnifiedInbox } from './services/unified-inbox';
+export { ClaudeChatService, GoogleChatBotServer } from './services';
+export type { ClaudeChatConfig, GoogleChatBotConfig } from './services';
 export {
   EmailProvider,
   SlackProvider,

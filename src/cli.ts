@@ -4,6 +4,7 @@ import inquirer from 'inquirer';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import { UnifiedInbox } from './services/unified-inbox';
+import { GoogleChatBotServer } from './services/google-chat-bot-server';
 import { loadConfig, getConfiguredPlatforms } from './config';
 import {
   EmailProvider,
@@ -365,6 +366,46 @@ export function buildCli(): Command {
       console.log(chalk.dim('\nDisconnecting...'));
       await inbox.disconnectAll();
       console.log(chalk.dim('Goodbye!\n'));
+    });
+
+  // --- bot ---
+  program
+    .command('bot')
+    .description('Start the Claude-powered Google Chat bot server')
+    .option('-p, --port <number>', 'Port to listen on (overrides BOT_PORT env var)')
+    .action(async (opts) => {
+      const config = loadConfig();
+
+      if (!config.claudeBot) {
+        console.error(chalk.red('\nANTHROPIC_API_KEY is not set. Add it to your .env file.\n'));
+        process.exit(1);
+      }
+
+      const botConfig = { ...config.claudeBot };
+      if (opts.port) botConfig.port = parseInt(opts.port, 10);
+
+      const server = new GoogleChatBotServer(botConfig);
+
+      console.log(chalk.bold('\n  Claude × Google Chat Bot\n'));
+      console.log(`  Model:  ${chalk.cyan(botConfig.claude.model ?? 'claude-opus-4-7')}`);
+      console.log(`  Port:   ${chalk.cyan(String(botConfig.port))}`);
+
+      if (!botConfig.googleProjectNumber) {
+        console.log(chalk.yellow('\n  Warning: GOOGLE_CHAT_PROJECT_NUMBER not set.'));
+        console.log(chalk.yellow('  Incoming requests will NOT be verified.\n'));
+      }
+
+      await server.start();
+
+      console.log(chalk.green('\n  Bot is running. Point your Google Chat app\'s webhook URL to:'));
+      console.log(chalk.bold(`  http://<your-server>:${botConfig.port}/\n`));
+      console.log(chalk.dim('  Press Ctrl+C to stop.\n'));
+
+      process.on('SIGINT', async () => {
+        console.log(chalk.dim('\nShutting down...'));
+        await server.stop();
+        process.exit(0);
+      });
     });
 
   return program;

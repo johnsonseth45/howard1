@@ -5,8 +5,15 @@ import { SlackProviderConfig } from './providers/slack-provider';
 import { GoogleChatProviderConfig } from './providers/google-chat-provider';
 import { IMessageProviderConfig } from './providers/imessage-provider';
 import { WhatsAppProviderConfig } from './providers/whatsapp-provider';
+import { ClaudeChatConfig } from './services/claude-chat-service';
 
 dotenv.config();
+
+export interface ClaudeBotConfig {
+  claude: ClaudeChatConfig;
+  port: number;
+  googleProjectNumber?: string;
+}
 
 export interface AppConfig {
   email?: EmailProviderConfig;
@@ -14,6 +21,7 @@ export interface AppConfig {
   googleChat?: GoogleChatProviderConfig;
   imessage?: IMessageProviderConfig;
   whatsapp?: WhatsAppProviderConfig;
+  claudeBot?: ClaudeBotConfig;
 }
 
 /** Build configuration from environment variables */
@@ -65,6 +73,21 @@ export function loadConfig(): AppConfig {
     config.whatsapp = {
       enabled: true,
       sessionDataPath: process.env.WHATSAPP_SESSION_DATA_PATH,
+    };
+  }
+
+  // Claude bot for Google Chat
+  if (process.env.ANTHROPIC_API_KEY) {
+    config.claudeBot = {
+      claude: {
+        apiKey: process.env.ANTHROPIC_API_KEY,
+        model: process.env.CLAUDE_MODEL ?? 'claude-opus-4-7',
+        maxTokens: Number(process.env.CLAUDE_MAX_TOKENS) || 1024,
+        systemPrompt: process.env.CLAUDE_SYSTEM_PROMPT,
+        maxHistoryLength: Number(process.env.CLAUDE_MAX_HISTORY) || 40,
+      },
+      port: Number(process.env.BOT_PORT) || 3000,
+      googleProjectNumber: process.env.GOOGLE_CHAT_PROJECT_NUMBER,
     };
   }
 
